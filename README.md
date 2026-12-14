@@ -8,6 +8,7 @@ My macOS Terminal: black background, electric blue (`#1433FF`), white text, live
 
 | Command | What it does |
 |---|---|
+| `Ctrl-S` | Shows the greeting again, any time you're at the prompt |
 | `cd <folder>` | Moves there and shows a card of what's inside |
 | `f` | Browse files with a live preview |
 | `ls`, `ll`, `la`, `lt` | File listings with icons |
