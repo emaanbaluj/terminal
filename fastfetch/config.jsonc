@@ -2,6 +2,6 @@
   // Local information only: nothing here contacts the internet
   "logo": { "type": "small", "color": { "1": "97", "2": "97", "3": "97", "4": "97", "5": "97", "6": "97" } },
   "display": { "color": { "keys": "bright_white", "title": "white" }, "separator": "  " },
-  "modules": ["title", "break", "os", "host", "kernel", "uptime", "processes", "packages", "shell", "terminal", "break",
-    "cpu", "cpuusage", "loadavg", "gpu", "memory", "swap", "disk", "break", "localip", "break", "colors"]
+  "modules": ["title", "break", "os", "host", "kernel", "uptime", "processes", "packages", "shell", "terminal", "terminalfont", "display", "break",
+    "cpu", "cpuusage", "loadavg", "gpu", "memory", "swap", "disk", "battery", "poweradapter", "break", "wifi", "localip", "bluetooth", "break", "colors"]
 }

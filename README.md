@@ -58,22 +58,4 @@ Git: `+` staged, `~` changed, `?` new, `!` conflicts, `↑` to push, `↓` to pu
 
 ## Linux version
 
-This `linux` branch is the same design for Ubuntu, running in a small VM on the Mac. `main` is the Mac version. `music` is Mac only, and `ai` appears in the greeting once one of the AI tools is installed in Linux.
-
-1. Install [Lima](https://lima-vm.io), then create the VM. It can't see the Mac's files.
-
-   ```sh
-   limactl create --tty=false --name=linux --vm-type=vz --cpus=4 --memory=3 --disk=30 --mount-none template:ubuntu-lts
-   limactl start linux
-   ```
-
-2. From this folder on the Mac, on the `linux` branch, copy it in and run the setup.
-
-   ```sh
-   limactl copy -r . linux:terminal
-   limactl shell --workdir / linux bash -c 'bash ~/terminal/linux/setup.sh'
-   ```
-
-3. Put the launcher on the Mac's path: `cp linux/linux ~/.local/bin/`
-
-Then `linux` opens it, `linux <command>` runs one thing, and `linux stop` shuts it down. The blue comes from the Mac's Emaan Blue profile.
+The same design for Ubuntu is on the [`linux` branch](https://github.com/emaanbaluj/terminal/tree/linux). Keep the branches separate: merging `linux` into `main` replaces the Mac version.
