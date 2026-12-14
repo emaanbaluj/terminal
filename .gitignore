@@ -1,0 +1,6 @@
+spotify.json
+recent.json
+ai.json
+cover-*
+__pycache__/
+.DS_Store

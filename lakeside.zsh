@@ -2,14 +2,18 @@
 [[ -o interactive ]] || return 0
 
 # --- Fuzzy search: Ctrl-R history, Ctrl-T files ---
-export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border --color=fg:7,bg+:0,fg+:15,hl:6,hl+:14,pointer:9,prompt:14,info:8,border:2'
+export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border --color=fg:-1,bg+:4,fg+:15,hl:-1:underline,hl+:15:underline,pointer:15,prompt:4,info:-1,border:4,label:15'
 (( $+commands[fzf] )) && [[ -t 0 ]] && source <(fzf --zsh)
 
 # --- Prettier files ---
 export BAT_THEME=ansi
+# File names in blue, folders in bold blue, details in grey
+export EZA_COLORS='reset:di=1;39:fi=39:ex=39:ln=39:lp=39:or=91:da=39:sn=39:sb=39:uu=39:un=39:gu=39:gn=39:xx=39:ur=39:uw=39:ux=39:ue=39:gr=39:gw=39:gx=39:tr=39:tw=39:tx=39:hd=4;39'
+export LSCOLORS=xxxxxxxxxxxxxxxxxxxxxx
+zstyle ':completion:*' list-colors 'di=1' 'fi=0' 'ex=0' 'ln=0'
 if (( $+commands[eza] )); then
   unalias ls ll la lt l 2>/dev/null
-  _lake_eza=(--group-directories-first)
+  _lake_eza=(--group-directories-first --no-quotes)
   [[ $TERM_PROGRAM == Apple_Terminal ]] && _lake_eza+=(--icons=auto)
   # Plain `ls` is pretty; `ls -anything`, pipes and scripts get the real ls
   function ls {
@@ -34,7 +38,7 @@ _lake_metrics() {
       printf "%d\n%d\n%.1f\n%d\n%d\n%d\n%d\n%s\n", cpu, u*100/v[2], u/2^30, v[2]/2^30, (dt-df)*100/dt, df/2^20, dt/2^20, b}')"})
   _lake_cpu=${m[1]:-0} _lake_mem=${m[2]:-0} _lake_memu=$m[3] _lake_memt=$m[4]
   _lake_disk=${m[5]:-0} _lake_dfree=$m[6] _lake_dtot=$m[7] _lake_bat=$m[8]
-  local c=8 e=8 b=8
+  local c=default e=default b=default
   (( _lake_cpu >= 80 )) && c=9; (( _lake_mem >= 85 )) && e=9
   [[ -n $_lake_bat ]] && (( _lake_bat <= 20 )) && b=9
   _lake_stats="%F{$c}cpu ${_lake_cpu}%%  %F{$e}mem ${_lake_mem}%%${_lake_bat:+  %F{$b\}bat ${_lake_bat}%%}%f"
@@ -60,13 +64,88 @@ fileinfo() {                              # everything about a file
   done
 }
 
+# --- Moving around files ---
+# A small card for a folder: name, counts, first items, newest file. Shown after `cd`
+_lake_card() {
+  emulate -L zsh
+  local -a dirs files all shown newest lines
+  dirs=(*(N/)) files=(*(N^/)) newest=(*(N.om[1]))
+  all=($dirs $files); shown=($all[1,12])
+  local icon='' count="${#dirs} folders, ${#files} files" line
+  [[ $TERM_PROGRAM == Apple_Terminal ]] && icon=$'  '
+  (( $#dirs == 1 )) && count=${count/folders/folder}
+  (( $#files == 1 )) && count=${count/files/file}
+  print -r -- $'\n \e[48;5;4;38;5;15m'" ${icon}${${(V)PWD:t}:-/} "$'\e[0m'"  $count"
+  if (( $#all )); then
+    print -r -- $' \e[38;5;4m│\e[0m'
+    lines=(${(f)"$(eza -d --grid --width=$(( COLUMNS - 6 )) --color=always ${_lake_eza/auto/always} -- $shown 2>/dev/null)"})
+    for line in $lines; do print -r -- $' \e[38;5;4m│\e[0m  '"$line"; done
+    print -r -- $' \e[38;5;4m│\e[0m'
+    line=''
+    (( $#newest )) && line="newest: ${(V)newest[1]}"
+    (( $#all > 12 )) && line="$(( $#all - 12 )) more, type ls${line:+   $line}"
+    print -r -- $' \e[38;5;4m╰─\e[0m '"${line:-type f to browse}"
+  else
+    print -r -- $' \e[38;5;4m╰─\e[0m empty'
+  fi
+}
+_lake_chpwd() {
+  # Only for a cd you typed, not one inside a script or function
+  [[ -t 1 && $ZSH_SUBSHELL -eq 0 && $ZSH_EVAL_CONTEXT == toplevel:shfunc ]] && (( $+commands[eza] )) && _lake_card
+  return 0
+}
+add-zsh-hook chpwd _lake_chpwd
+
+# `f` browses files with a live preview. You end up in the folder you stop in
+f() {
+  emulate -L zsh
+  (( $+commands[fzf] )) || { print 'f needs fzf'; return 1 }
+  local out key name start=$PWD item d=' ' g=' '
+  local -a list r
+  [[ $TERM_PROGRAM == Apple_Terminal ]] && d=$'' g=$''
+  if (( $# )); then cd -q -- "$1" || return; fi
+  while true; do
+    list=()
+    for item in *(ND/) *(ND^/); do
+      [[ $item == *[$'\n\t']* ]] && continue
+      if [[ -d $item ]]; then list+=("$d"$'\t'"$item"); else list+=("$g"$'\t'"$item"); fi
+    done
+    out=$(print -rl -- $list | fzf --height=80% --layout=reverse --border=rounded --border-label=" ${PWD/#$HOME/~} " \
+      --delimiter=$'\t' --tabstop=3 --nth=2 --prompt=' search: ' --no-multi --info=inline-right \
+      --header=$'enter open     left  back\nctrl-o in app  esc   stop here' \
+      --expect=left,right,ctrl-o --preview="$HOME/.config/lakeside/preview.sh ./{2}" --preview-window='right,55%,border-left')
+    r=("${(@f)out}"); key=$r[1]; name=${r[2]#*$'\t'}
+    if [[ $key == left ]]; then cd -q ..; continue; fi
+    [[ -z $name ]] && break
+    if [[ $key == ctrl-o ]]; then open -- "./$name"
+    elif [[ -d $name ]]; then cd -q -- "./$name" || break
+    elif file -b --mime-encoding -- "./$name" | grep -q binary; then open -- "./$name"
+    else bat --paging=always --style=numbers,header -- "./$name"
+    fi
+  done
+  [[ $PWD != $start ]] && { OLDPWD=$start; _lake_card }
+  return 0
+}
+
+# --- AI CLIs: limits and activity for Claude Code, Antigravity and OpenCode ---
+# `ai` on its own opens a screen where you click an AI (or press 1-3) to start it here
+ai() {
+  if (( $# )) || [[ ! -t 0 || ! -t 1 ]]; then python3 ~/.config/lakeside/ai_usage.py "$@"; return; fi
+  local pick
+  pick=$(python3 ~/.config/lakeside/ai_usage.py pick) || return
+  [[ -n $pick ]] && command "$pick"
+}
+
+# --- Spotify: current song, cover and recently played ---
+music() { python3 ~/.config/lakeside/music.py "$@" }
+
 # --- Greeting: the lake from the wallpaper, by day and by night ---
 _lake_bar() {                             # label percent detail
-  local n=$(( ($2 + 5) / 10 )) c=6
+  local n=$(( ($2 + 5) / 10 )) c=4
   (( $2 >= 85 )) && c=9
-  [[ $1 == battery ]] && { c=6; (( $2 <= 20 )) && c=9 }
-  local full=${(l:n::━:)} rest=${(l:10-n::━:)}
-  REPLY=$'\e[38;5;7m'"${(r:9:)1}"$'\e[38;5;'"${c}m${full}"$'\e[38;5;0m'"${rest}"$'\e[38;5;7m'" ${(l:3:)2}%  "$'\e[38;5;8m'"$3"
+  [[ $1 == battery ]] && { c=4; (( $2 <= 20 )) && c=9 }
+  local full=${(l:n:: :)} rest=${(l:10-n:: :)}
+  REPLY=$'\e[39m'"${(r:9:)1}"$'\e[48;5;'"${c}m${full}"$'\e[48;5;0m'"${rest}"$'\e[0;39m'" ${(l:3:)2}%  "$'\e[39m'"$3"
 }
 lakeside_greeting() {
   local hour=${1:-$(date +%H)} name=${$(id -F 2>/dev/null)%% *}
@@ -84,18 +163,22 @@ lakeside_greeting() {
   fi
   scene=($sky '        __       __/  \__' '  __/\_/  \_/\__/        \' ' ~~~~~~~~~~~~~~~~~~~~~~~~~' '   ~~~~   ~~~~~~   ~~~~~' '  ~~    ~~~~    ~~~    ~~')
   tree=('   ^' '  /|\' '  /|\' ' //|\\' ' //|\\' '///|\\\' '   |' '   |')
-  tint=(7 7 7 2 2 6 14 6)
+  tint=(7 7 7 4 4 4 4 4)
   _lake_metrics
-  info=($'\e[1;38;5;14m'"${hello}${name:+, $name}"$'\e[0m' $'\e[38;5;7m'"$line" '')
+  info=($'\e[48;5;4;38;5;15m'" ${hello}${name:+, $name} "$'\e[0m' $'\e[39m'"$line" '')
   _lake_bar cpu $_lake_cpu "load ${$(sysctl -n vm.loadavg)[(w)2]}"; info+=("$REPLY")
   _lake_bar memory $_lake_mem "${_lake_memu} of ${_lake_memt} GB"; info+=("$REPLY")
   _lake_bar disk $_lake_disk "${_lake_dfree} GB free of ${_lake_dtot}"; info+=("$REPLY")
   if [[ -n $_lake_bat ]]; then _lake_bar battery $_lake_bat "$(pmset -g batt | grep -oE 'discharging|finishing charge|not charging|charging|charged|AC attached' | head -1)"; info+=("$REPLY"); else info+=(''); fi
-  info+=($'\e[38;5;8m'"$(date '+%A %d %B')")
+  info+=($'\e[39m'"$(date '+%A %d %B')")
   print
   for i in {1..8}; do
-    print -r -- "  "$'\e[38;5;'"${tint[i]}m${(r:27:)scene[i]}"$'\e[38;5;10m'"${(r:7:)tree[i]}"$'\e[0m'"   ${info[i]}"$'\e[0m'
+    print -r -- "  "$'\e[38;5;'"${tint[i]}m${(r:27:)scene[i]}"$'\e[38;5;4m'"${(r:7:)tree[i]}"$'\e[0m'"   ${info[i]}"$'\e[0m'
   done
+  print
+  ai brief
+  music brief
+  (ai refresh &>/dev/null &); (music refresh &>/dev/null &)              # ready for the next window
 }
 if [[ -t 1 && $SHLVL -eq 1 && $TERM_PROGRAM == Apple_Terminal && $COLUMNS -ge 86 ]]; then
   lakeside_greeting
@@ -107,13 +190,13 @@ _lake_share=/opt/homebrew/share
 [[ -r $_lake_share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && source $_lake_share/zsh-autosuggestions/zsh-autosuggestions.zsh
 if [[ -r $_lake_share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
   source $_lake_share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-  ZSH_HIGHLIGHT_STYLES[command]='fg=10'
-  ZSH_HIGHLIGHT_STYLES[builtin]='fg=10'
-  ZSH_HIGHLIGHT_STYLES[function]='fg=10'
-  ZSH_HIGHLIGHT_STYLES[alias]='fg=10'
+  ZSH_HIGHLIGHT_STYLES[command]='fg=default'
+  ZSH_HIGHLIGHT_STYLES[builtin]='fg=default'
+  ZSH_HIGHLIGHT_STYLES[function]='fg=default'
+  ZSH_HIGHLIGHT_STYLES[alias]='fg=default'
   ZSH_HIGHLIGHT_STYLES[unknown-token]='fg=9,bold'
-  ZSH_HIGHLIGHT_STYLES[single-quoted-argument]='fg=11'
-  ZSH_HIGHLIGHT_STYLES[double-quoted-argument]='fg=11'
-  ZSH_HIGHLIGHT_STYLES[path]='fg=14'
+  ZSH_HIGHLIGHT_STYLES[single-quoted-argument]='fg=default'
+  ZSH_HIGHLIGHT_STYLES[double-quoted-argument]='fg=default'
+  ZSH_HIGHLIGHT_STYLES[path]='fg=default,underline'
 fi
 unset _lake_share
