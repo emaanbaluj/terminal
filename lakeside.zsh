@@ -187,6 +187,16 @@ if [[ -t 1 && -o login && $TERM_PROGRAM == Apple_Terminal && $COLUMNS -ge 86 ]];
   lakeside_greeting
 fi
 
+# Ctrl-S shows the greeting again, and keeps whatever you were typing
+_lake_show() {
+  if (( COLUMNS < 86 )); then zle -M 'Make the window wider to see the lake (86 columns or more)'; return; fi
+  zle -I
+  lakeside_greeting </dev/null
+}
+zle -N _lake_show
+setopt no_flow_control                    # otherwise Ctrl-S freezes the terminal
+bindkey '^S' _lake_show
+
 # --- Git with some personality ---
 [[ -r ~/.config/lakeside/git.zsh ]] && source ~/.config/lakeside/git.zsh
 
