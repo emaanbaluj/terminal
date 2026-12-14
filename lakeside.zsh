@@ -2,7 +2,7 @@
 [[ -o interactive ]] || return 0
 
 # --- Fuzzy search: Ctrl-R history, Ctrl-T files ---
-export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border --color=fg:-1,bg+:4,fg+:15,hl:-1:underline,hl+:15:underline,pointer:15,prompt:4,info:-1,border:4,label:15'
+export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border --color=fg:-1,bg+:4,fg+:15,hl:-1:underline,hl+:15:underline,pointer:15,prompt:-1,info:-1,border:-1,label:15,header:-1'
 (( $+commands[fzf] )) && [[ -t 0 ]] && source <(fzf --zsh)
 
 # --- Prettier files ---
@@ -46,7 +46,7 @@ _lake_metrics() {
 typeset -g _lake_stats=''
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _lake_metrics
-RPROMPT='%(?..%F{9}exit %?%f  )${_lake_stats}'
+RPROMPT='%(?..%F{9}exit %?%f  )${_lake_took}${_lake_stats}'
 
 # --- Looking closer ---
 alias sysinfo='fastfetch'                 # everything about this Mac
@@ -77,16 +77,16 @@ _lake_card() {
   (( $#files == 1 )) && count=${count/files/file}
   print -r -- $'\n \e[48;5;4;38;5;15m'" ${icon}${${(V)PWD:t}:-/} "$'\e[0m'"  $count"
   if (( $#all )); then
-    print -r -- $' \e[38;5;4m│\e[0m'
+    print -r -- $' \e[48;5;4m \e[0m'
     lines=(${(f)"$(eza -d --grid --width=$(( COLUMNS - 6 )) --color=always ${_lake_eza/auto/always} -- $shown 2>/dev/null)"})
-    for line in $lines; do print -r -- $' \e[38;5;4m│\e[0m  '"$line"; done
-    print -r -- $' \e[38;5;4m│\e[0m'
+    for line in $lines; do print -r -- $' \e[48;5;4m \e[0m  '"$line"; done
+    print -r -- $' \e[48;5;4m \e[0m'
     line=''
     (( $#newest )) && line="newest: ${(V)newest[1]}"
     (( $#all > 12 )) && line="$(( $#all - 12 )) more, type ls${line:+   $line}"
-    print -r -- $' \e[38;5;4m╰─\e[0m '"${line:-type f to browse}"
+    print -r -- $' \e[48;5;4m   \e[0m '"${line:-type f to browse}"
   else
-    print -r -- $' \e[38;5;4m╰─\e[0m empty'
+    print -r -- $' \e[48;5;4m   \e[0m empty'
   fi
 }
 _lake_chpwd() {
@@ -147,11 +147,18 @@ _lake_bar() {                             # label percent detail
   local full=${(l:n:: :)} rest=${(l:10-n:: :)}
   REPLY=$'\e[39m'"${(r:9:)1}"$'\e[48;5;'"${c}m${full}"$'\e[48;5;0m'"${rest}"$'\e[0;39m'" ${(l:3:)2}%  "$'\e[39m'"$3"
 }
+_lake_snapshot() {                        # one line about this Mac
+  local boot up=''
+  boot=${${$(sysctl -n kern.boottime)[(w)4]}%,}
+  local -i s=$(( $(date +%s) - boot ))
+  (( s >= 86400 )) && up="$(( s / 86400 ))d "
+  print -r -- "macOS $(sw_vers -productVersion), Darwin $(uname -r), $(sysctl -n machdep.cpu.brand_string), up ${up}$(( s % 86400 / 3600 ))h"
+}
 lakeside_greeting() {
   local hour=${1:-$(date +%H)} name=${$(id -F 2>/dev/null)%% *}
   hour=$(( 10#$hour ))
-  local -a sky scene tree info tint
-  local hello line i REPLY
+  local -a sky scene tree info
+  local hello line i art REPLY block=$'\e[48;5;4m \e[0m'
   if (( hour >= 6 && hour < 18 )); then
     sky=('      .--.' '   .-(    ).--.' '  (___________)      __')
     if (( hour < 12 )); then hello='Good morning' line='Mist is lifting off the water.'
@@ -161,11 +168,10 @@ lakeside_greeting() {
     if (( hour >= 18 && hour < 22 )); then hello='Good evening' line='The light is fading behind the hills.'
     else hello='Still up' line='The lake is asleep. Maybe you should be too.'; fi
   fi
-  scene=($sky '        __       __/  \__' '  __/\_/  \_/\__/        \' ' ~~~~~~~~~~~~~~~~~~~~~~~~~' '   ~~~~   ~~~~~~   ~~~~~' '  ~~    ~~~~    ~~~    ~~')
-  tree=('   ^' '  /|\' '  /|\' ' //|\\' ' //|\\' '///|\\\' '   |' '   |')
-  tint=(7 7 7 4 4 4 4 4)
+  scene=($sky '        __       __/  \__' '  __/\_/  \_/\__/        \' ' #########################' '   ######   #########  ##' '      ####     ######')
+  tree=('   #' '  ###' '  ###' ' #####' ' #####' '#######' '   #' '   #')   # each # is a solid blue block
   _lake_metrics
-  info=($'\e[48;5;4;38;5;15m'" ${hello}${name:+, $name} "$'\e[0m' $'\e[39m'"$line" '')
+  info=($'\e[48;5;4;38;5;15m'" ${hello}${name:+, $name} "$'\e[0m' $'\e[39m'"$line" "$(_lake_snapshot)")
   _lake_bar cpu $_lake_cpu "load ${$(sysctl -n vm.loadavg)[(w)2]}"; info+=("$REPLY")
   _lake_bar memory $_lake_mem "${_lake_memu} of ${_lake_memt} GB"; info+=("$REPLY")
   _lake_bar disk $_lake_disk "${_lake_dfree} GB free of ${_lake_dtot}"; info+=("$REPLY")
@@ -173,7 +179,8 @@ lakeside_greeting() {
   info+=($'\e[39m'"$(date '+%A %d %B')")
   print
   for i in {1..8}; do
-    print -r -- "  "$'\e[38;5;'"${tint[i]}m${(r:27:)scene[i]}"$'\e[38;5;4m'"${(r:7:)tree[i]}"$'\e[0m'"   ${info[i]}"$'\e[0m'
+    art="${(r:27:)scene[i]}${(r:7:)tree[i]}"
+    print -r -- $'\e[0m  '"${art//\#/$block}   ${info[i]}"$'\e[0m'
   done
   print
   ai brief
@@ -183,6 +190,9 @@ lakeside_greeting() {
 if [[ -t 1 && $SHLVL -eq 1 && $TERM_PROGRAM == Apple_Terminal && $COLUMNS -ge 86 ]]; then
   lakeside_greeting
 fi
+
+# --- Git with some personality ---
+[[ -r ~/.config/lakeside/git.zsh ]] && source ~/.config/lakeside/git.zsh
 
 # --- Autosuggestions (right arrow accepts), then highlighting, which must load last ---
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
