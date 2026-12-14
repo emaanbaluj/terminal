@@ -1,0 +1,7 @@
+{
+  // Local information only: nothing here contacts the internet
+  "logo": { "type": "small", "color": { "1": "36", "2": "36", "3": "32", "4": "32", "5": "96", "6": "96" } },
+  "display": { "color": { "keys": "cyan", "title": "bright_cyan" }, "separator": "  " },
+  "modules": ["title", "break", "os", "host", "kernel", "uptime", "processes", "packages", "shell", "terminal", "terminalfont", "display", "break",
+    "cpu", "cpuusage", "loadavg", "gpu", "memory", "swap", "disk", "battery", "poweradapter", "break", "wifi", "localip", "bluetooth", "break", "colors"]
+}
