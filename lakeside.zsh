@@ -17,7 +17,7 @@ if (( $+commands[eza] )); then
   [[ $TERM_PROGRAM == Apple_Terminal ]] && _lake_eza+=(--icons=auto)
   # Plain `ls` is pretty; `ls -anything`, pipes and scripts get the real ls
   function ls {
-    if [[ -t 1 && ${@[(r)-*]} == '' ]]; then eza $_lake_eza "$@"; else command ls -G "$@"; fi
+    if [[ -t 1 && ${@[(r)-*]} == '' ]]; then eza $_lake_eza "$@"; else command ls --color=auto "$@"; fi
   }
   function ll { eza -lh --git $_lake_eza "$@" }
   function la { eza -lah --group --git $_lake_eza "$@" }
@@ -25,19 +25,18 @@ if (( $+commands[eza] )); then
 fi
 
 # --- Live metrics: CPU, memory, disk, battery. Refreshed before every prompt ---
+typeset -gi _lake_busy0=0 _lake_total0=0
 _lake_metrics() {
   local -a m
-  m=(${(f)"$({ ps -A -o %cpu=; print -- ---; sysctl -n hw.logicalcpu hw.memsize hw.pagesize; vm_stat; df -k /System/Volumes/Data; pmset -g batt; } 2>/dev/null | awk '
-    /^---/ {s=1; next}
-    !s {cpu+=$1; next}
-    s==1 && /^[0-9]+$/ {v[++n]=$1; next}
-    /^Anonymous pages/ {a=$3+0} /^Pages purgeable/ {p=$3+0} /^Pages wired/ {w=$4+0} /occupied by compressor/ {c=$5+0}
-    /^\/dev\// {dt=$2; df=$4}
-    /InternalBattery/ {match($0,/[0-9]+%/); b=substr($0,RSTART,RLENGTH-1)}
-    END {cpu/=v[1]; if(cpu>100)cpu=100; u=(a-p+w+c)*v[3]
-      printf "%d\n%d\n%.1f\n%d\n%d\n%d\n%d\n%s\n", cpu, u*100/v[2], u/2^30, v[2]/2^30, (dt-df)*100/dt, df/2^20, dt/2^20, b}')"})
+  m=(${(f)"$({ head -1 /proc/stat; cat /proc/meminfo; df -kP /; } 2>/dev/null | awk -v b0=$_lake_busy0 -v t0=$_lake_total0 '
+    /^cpu / {for(i=2;i<=9;i++)t+=$i; busy=t-$5-$6}
+    /^MemTotal:/ {mt=$2} /^MemAvailable:/ {ma=$2}
+    /% \/$/ {dt=$2; df=$4}
+    END {cpu=(t>t0)?(busy-b0)*100/(t-t0):0; if(cpu<0)cpu=0; u=mt-ma
+      printf "%d\n%d\n%.1f\n%.0f\n%d\n%d\n%d\n%d\n%d\n", cpu, u*100/mt, u/2^20, mt/2^20, (dt-df)*100/dt, df/2^20, dt/2^20, busy, t}')"})
   _lake_cpu=${m[1]:-0} _lake_mem=${m[2]:-0} _lake_memu=$m[3] _lake_memt=$m[4]
-  _lake_disk=${m[5]:-0} _lake_dfree=$m[6] _lake_dtot=$m[7] _lake_bat=$m[8]
+  _lake_disk=${m[5]:-0} _lake_dfree=$m[6] _lake_dtot=$m[7] _lake_busy0=${m[8]:-0} _lake_total0=${m[9]:-0}
+  _lake_bat=$(cat /sys/class/power_supply/BAT*/capacity(N) /dev/null 2>/dev/null | head -1)
   local c=default e=default b=default
   (( _lake_cpu >= 80 )) && c=9; (( _lake_mem >= 85 )) && e=9
   [[ -n $_lake_bat ]] && (( _lake_bat <= 20 )) && b=9
@@ -49,18 +48,18 @@ add-zsh-hook precmd _lake_metrics
 RPROMPT='%(?..%F{9}exit %?%f  )${_lake_took}${_lake_stats}'
 
 # --- Looking closer ---
-alias sysinfo='fastfetch'                 # everything about this Mac
+alias sysinfo='fastfetch'                 # everything about this machine
 alias drives='duf --theme dark --only local'           # every disk and how full it is
 alias space='dust --depth 2'              # what is using space in this folder
-topcpu() { ps -A -r -o pid,%cpu,%mem,comm | head -${1:-11} }
-topmem() { ps -A -m -o pid,%cpu,%mem,comm | head -${1:-11} }
+topcpu() { ps -A --sort=-%cpu -o pid,%cpu,%mem,comm | head -${1:-11} }
+topmem() { ps -A --sort=-%mem -o pid,%cpu,%mem,comm | head -${1:-11} }
 fileinfo() {                              # everything about a file
   (( $# )) || { print 'usage: fileinfo <file>'; return 1 }
   local f
   for f in "$@"; do
     [[ -e $f ]] || { print "fileinfo: not found: $f"; return 1 }
     eza -ldh --group --inode --links --blocksize --created --modified --accessed --time-style=long-iso -- "$f"
-    print; file -b -- "$f"; print; mdls -- "${f:A}"
+    print; file -b -- "$f"; print; stat -- "${f:A}"
   done
 }
 
@@ -112,14 +111,14 @@ f() {
     done
     out=$(print -rl -- $list | fzf --height=80% --layout=reverse --border=rounded --border-label=" ${PWD/#$HOME/~} " \
       --delimiter=$'\t' --tabstop=3 --nth=2 --prompt=' search: ' --no-multi --info=inline-right \
-      --header=$'enter open     left  back\nctrl-o in app  esc   stop here' \
+      --header=$'enter open     left  back\nctrl-o edit    esc   stop here' \
       --expect=left,right,ctrl-o --preview="$HOME/.config/lakeside/preview.sh ./{2}" --preview-window='right,55%,border-left')
     r=("${(@f)out}"); key=$r[1]; name=${r[2]#*$'\t'}
     if [[ $key == left ]]; then cd -q ..; continue; fi
     [[ -z $name ]] && break
-    if [[ $key == ctrl-o ]]; then open -- "./$name"
+    if [[ $key == ctrl-o ]]; then ${EDITOR:-nvim} -- "./$name"
     elif [[ -d $name ]]; then cd -q -- "./$name" || break
-    elif file -b --mime-encoding -- "./$name" | grep -q binary; then open -- "./$name"
+    elif file -b --mime-encoding -- "./$name" | grep -q binary; then file -- "./$name" | ${PAGER:-less}
     else bat --paging=always --style=numbers,header -- "./$name"
     fi
   done
@@ -136,9 +135,6 @@ ai() {
   [[ -n $pick ]] && command "$pick"
 }
 
-# --- Spotify: current song, cover and recently played ---
-music() { python3 ~/.config/lakeside/music.py "$@" }
-
 # --- Greeting: the lake from the wallpaper, by day and by night ---
 _lake_bar() {                             # label percent detail
   local n=$(( ($2 + 5) / 10 )) c=4
@@ -147,15 +143,14 @@ _lake_bar() {                             # label percent detail
   local full=${(l:n:: :)} rest=${(l:10-n:: :)}
   REPLY=$'\e[39m'"${(r:9:)1}"$'\e[48;5;'"${c}m${full}"$'\e[48;5;0m'"${rest}"$'\e[0;39m'" ${(l:3:)2}%  "$'\e[39m'"$3"
 }
-_lake_snapshot() {                        # one line about this Mac
-  local boot up=''
-  boot=${${$(sysctl -n kern.boottime)[(w)4]}%,}
-  local -i s=$(( $(date +%s) - boot ))
+_lake_snapshot() {                        # one line about this machine
+  local up=''
+  local -i s=${"$(</proc/uptime)"%%.*}
   (( s >= 86400 )) && up="$(( s / 86400 ))d "
-  print -r -- "macOS $(sw_vers -productVersion), Darwin $(uname -r), $(sysctl -n machdep.cpu.brand_string), up ${up}$(( s % 86400 / 3600 ))h"
+  print -r -- "$(. /etc/os-release; print -r -- $PRETTY_NAME), Linux ${$(uname -r)%%-*}, $(uname -m), up ${up}$(( s % 86400 / 3600 ))h"
 }
 lakeside_greeting() {
-  local hour=${1:-$(date +%H)} name=${$(id -F 2>/dev/null)%% *}
+  local hour=${1:-$(date +%H)} name=${${${(s.:.)$(getent passwd $USER)}[5]%%,*}%% *}
   hour=$(( 10#$hour ))
   local -a sky scene tree info
   local hello line i art REPLY block=$'\e[48;5;4m \e[0m'
@@ -172,10 +167,10 @@ lakeside_greeting() {
   tree=('   #' '  ###' '  ###' ' #####' ' #####' '#######' '   #' '   #')   # each # is a solid blue block
   _lake_metrics
   info=($'\e[48;5;4;38;5;15m'" ${hello}${name:+, $name} "$'\e[0m' $'\e[39m'"$line" "$(_lake_snapshot)")
-  _lake_bar cpu $_lake_cpu "load ${$(sysctl -n vm.loadavg)[(w)2]}"; info+=("$REPLY")
+  _lake_bar cpu $_lake_cpu "load ${$(</proc/loadavg)%% *}"; info+=("$REPLY")
   _lake_bar memory $_lake_mem "${_lake_memu} of ${_lake_memt} GB"; info+=("$REPLY")
   _lake_bar disk $_lake_disk "${_lake_dfree} GB free of ${_lake_dtot}"; info+=("$REPLY")
-  if [[ -n $_lake_bat ]]; then _lake_bar battery $_lake_bat "$(pmset -g batt | grep -oE 'discharging|finishing charge|not charging|charging|charged|AC attached' | head -1)"; info+=("$REPLY"); else info+=(''); fi
+  if [[ -n $_lake_bat ]]; then _lake_bar battery $_lake_bat "${(L)$(cat /sys/class/power_supply/BAT*/status | head -1)}"; info+=("$REPLY"); else info+=(''); fi
   info+=($'\e[39m'"$(date '+%A %d %B')")
   print
   for i in {1..8}; do
@@ -183,11 +178,12 @@ lakeside_greeting() {
     print -r -- $'\e[0m  '"${art//\#/$block}   ${info[i]}"$'\e[0m'
   done
   print
-  ai brief
-  music brief
-  (ai refresh &>/dev/null &); (music refresh &>/dev/null &)              # ready for the next window
+  if (( $+commands[claude] || $+commands[agy] || $+commands[opencode] )); then
+    ai brief
+    (ai refresh &>/dev/null &)              # ready for the next window
+  fi
 }
-if [[ -t 1 && $SHLVL -eq 1 && $TERM_PROGRAM == Apple_Terminal && $COLUMNS -ge 86 ]]; then
+if [[ -t 1 && -o login && $TERM_PROGRAM == Apple_Terminal && $COLUMNS -ge 86 ]]; then
   lakeside_greeting
 fi
 
@@ -196,7 +192,7 @@ fi
 
 # --- Autosuggestions (right arrow accepts), then highlighting, which must load last ---
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
-_lake_share=/opt/homebrew/share
+_lake_share=/usr/share
 [[ -r $_lake_share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && source $_lake_share/zsh-autosuggestions/zsh-autosuggestions.zsh
 if [[ -r $_lake_share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
   source $_lake_share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
