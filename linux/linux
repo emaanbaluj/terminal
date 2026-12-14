@@ -1,0 +1,11 @@
+#!/bin/bash
+# Open the Linux VM. `linux` for a shell, `linux <command>` to run one thing, `linux stop` to shut it down
+vm=linux
+PATH="$HOME/.local/bin:$PATH"
+[ "$1" = stop ] && [ $# -eq 1 ] && exec limactl stop "$vm"
+if [ "$(limactl list --format '{{.Status}}' "$vm")" != Running ]; then
+  echo "Starting Linux..."
+  limactl start --tty=false "$vm" >/dev/null 2>&1 || { echo "Linux didn't start. See: limactl start $vm" >&2; exit 1; }
+fi
+[ $# -gt 0 ] && exec limactl shell --workdir "/home/$(id -un).guest" "$vm" "$@"
+exec limactl shell --workdir "/home/$(id -un).guest" "$vm" env TERM_PROGRAM="$TERM_PROGRAM" zsh -l
