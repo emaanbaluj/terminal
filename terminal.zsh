@@ -139,6 +139,14 @@ ai() {
 # --- Spotify: current song, cover and recently played ---
 music() { python3 ~/.config/lakeside/music.py "$@" }
 
+# --- GitHub: profile, recent repos, issues and pull requests ---
+# Fetching needs the PyGithub library, which lives in ~/terminal/venv
+github() {
+  local py=~/terminal/venv/bin/python
+  [[ $1 == brief || ! -x $py ]] && py=python3
+  $py ~/.config/lakeside/github.py "$@"
+}
+
 # --- Greeting: the lake from the wallpaper, by day and by night ---
 _lake_bar() {                             # label percent detail
   local n=$(( ($2 + 5) / 10 )) c=4
@@ -185,7 +193,8 @@ lakeside_greeting() {
   print
   ai brief
   music brief
-  (ai refresh &>/dev/null &); (music refresh &>/dev/null &)              # ready for the next window
+  github brief
+  (ai refresh &>/dev/null &); (music refresh &>/dev/null &); (github refresh &>/dev/null &)              # ready for the next window
 }
 if [[ -t 1 && $SHLVL -eq 1 && $TERM_PROGRAM == Apple_Terminal && $COLUMNS -ge 86 ]]; then
   lakeside_greeting
